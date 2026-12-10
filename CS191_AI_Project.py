@@ -100,7 +100,10 @@ def main(live_view=False):
         "up": (0.0, 0.5),
         "down": (0.0, -0.5),
     }
-    instructions = "Type ^ right, ^ left, ^ up, ^ down, or the same commands for *."
+    instructions = (
+        "Type ^ right/left/up/down (or the same for *), or set a velocity like "
+        "'set ^ velocity 1.0 -0.5'."
+    )
     controls = "Each action advances both particles. Enter alone continues; q quits."
 
     if not live_view:
@@ -144,7 +147,31 @@ def main(live_view=False):
                 particle["vy"] += added_vy
                 break
 
-            print("Use a command like '^ right' or '* up', Enter, or q to quit.")
+            if (
+                len(parts) == 5
+                and parts[0] == "set"
+                and parts[1] in particles_by_name
+                and parts[2] == "velocity"
+            ):
+                try:
+                    vx = float(parts[3])
+                    vy = float(parts[4])
+                except ValueError:
+                    print("Velocity values must be numbers, such as 1.0 and -0.5.")
+                    continue
+
+                if not math.isfinite(vx) or not math.isfinite(vy):
+                    print("Velocity values must be finite numbers.")
+                    continue
+
+                particle = particles_by_name[parts[1]]
+                particle["vx"] = vx
+                particle["vy"] = vy
+                break
+
+            print(
+                "Use '^ right', '* up', 'set ^ velocity 1.0 -0.5', Enter, or q to quit."
+            )
 
         collisions = advance_particles(particles, WIDTH, HEIGHT)
         frame += 1
