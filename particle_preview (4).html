@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Particle Collision Simulation</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      background: #f3f5f8;
+      color: #172033;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      max-width: 760px;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      margin: 0 auto;
+      padding: clamp(0.5rem, 2vh, 1rem);
+      display: grid;
+      grid-template-rows: auto auto auto auto minmax(0, 1fr);
+      gap: clamp(0.25rem, 1vh, 0.65rem);
+      overflow: hidden;
+    }
+
+    h1 { margin: 0; }
+    .instructions { margin: 0; }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin: 0;
+    }
+
+    label { font-weight: 650; }
+
+    input, button {
+      box-sizing: border-box;
+      min-height: 2.5rem;
+      padding: 0.45rem 0.7rem;
+      font: inherit;
+    }
+
+    input { width: min(18rem, 100%); }
+    button { cursor: pointer; }
+
+    #status { min-height: 1.5em; margin: 0; color: #8a2d21; }
+
+    #output {
+      min-height: 0;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      padding: 0.5rem;
+      background: #101820;
+      color: #d7f7d3;
+      border-radius: 0.5rem;
+    }
+
+    #frame-view {
+      max-width: 100%;
+      max-height: 100%;
+      overflow: hidden;
+      margin: 0;
+      white-space: pre;
+      font: clamp(0.45rem, min(2.1vw, 1.8vh), 0.95rem)/1.15 ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
+    @media (max-width: 480px) {
+      body { padding: 0.5rem; }
+      .controls { gap: 0.35rem; }
+      input { width: min(14rem, 65vw); }
+    }
+  </style>
+</head>
+<body>
+  <h1>Particle Collision Simulation</h1>
+  <p class="instructions">Type <code>^ right</code>, <code>^ left</code>, <code>^ up</code>, or <code>^ down</code> (or use <code>*</code>) to add 0.5 velocity units. Set exact values with <code>set ^ velocity 1.0 -0.5</code>. Each action advances both particles. Submit a blank action to continue with current velocities.</p>
+
+  <form class="controls" id="action-form">
+    <label for="action">Action:</label>
+    <input id="action" name="action" autocomplete="off" placeholder="^ right or set ^ velocity 1.0 -0.5">
+    <button type="submit">Apply action</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+  <main id="output" aria-label="Current simulation frame"><pre id="frame-view"></pre></main>
+
+  <script>
+    const WIDTH = 21;
+    const HEIGHT = 11;
+    const COLLISION_DISTANCE = 1.0;
+    const directions = {
+      right: [0.5, 0],
+      left: [-0.5, 0],
+      up: [0, 0.5],
+      down: [0, -0.5],
+    };
+
+    const particles = [
+      { name: "^", x: 7, y: 5, vx: 0, vy: 0 },
+      { name: "*", x: 13, y: 5, vx: 0, vy: 0 },
+    ];
+    let frame = 0;
+
+    function advanceAxis(position, velocity, maximum) {
+      position += velocity;
+      while (position < 0 || position > maximum) {
+        if (position < 0) {
+          position = -position;
+        } else {
+          position = 2 * maximum - position;
+        }
+        velocity = -velocity;
+      }
+      return [position, velocity];
+    }
+
+    function frameText() {
+      const cells = Array.from({ length: HEIGHT }, () => Array(WIDTH).fill("."));
+      for (const particle of particles) {
+        const column = Math.floor(particle.x + 0.5);
+        const row = HEIGHT - 1 - Math.floor(particle.y + 0.5);
+        cells[row][column] = cells[row][column] === "." ? particle.name : "*";
+      }
+
+      const lines = [`Frame ${frame}`, `+${"-".repeat(WIDTH)}+`];
+      for (const row of cells) lines.push(`|${row.join("")}|`);
+      lines.push(`+${"-".repeat(WIDTH)}+`);
+      lines.push("Coordinates and velocities (x increases right; y increases up):");
+      for (const particle of particles) {
+        lines.push(
+          `${particle.name}: x=${particle.x}, y=${particle.y}, ` +
+          `vx=${particle.vx}, vy=${particle.vy}`
+        );
+      }
+      return lines.join("\n");
+    }
+
+    function showFrame() {
+      document.querySelector("#frame-view").textContent = frameText();
+    }
+
+    function step(action) {
+      if (action !== "") {
+        const parts = action.split(/\s+/);
+        if (parts[0] === "set") {
+          const particle = particles.find((item) => item.name === parts[1]);
+          if (parts.length !== 5 || !particle || parts[2] !== "velocity") {
+            return { error: "Set velocity with a command like 'set ^ velocity 1.0 -0.5'." };
+          }
+
+          const vx = Number(parts[3]);
+          const vy = Number(parts[4]);
+          if (!Number.isFinite(vx) || !Number.isFinite(vy)) {
+            return { error: "Velocity values must be finite numbers, such as 1.0 and -0.5." };
+          }
+          particle.vx = vx;
+          particle.vy = vy;
+        } else {
+          const particle = particles.find((item) => item.name === parts[0]);
+          if (
+            parts.length !== 2 ||
+            !particle ||
+            !Object.prototype.hasOwnProperty.call(directions, parts[1])
+          ) {
+            return { error: "Use '^ right', '* up', 'set ^ velocity 1.0 -0.5', a blank action, or q to stop." };
+          }
+          const direction = directions[parts[1]];
+          particle.vx += direction[0];
+          particle.vy += direction[1];
+        }
+      }
+
+      for (const particle of particles) {
+        [particle.x, particle.vx] = advanceAxis(particle.x, particle.vx, WIDTH - 1);
+        [particle.y, particle.vy] = advanceAxis(particle.y, particle.vy, HEIGHT - 1);
+      }
+
+      const collisions = [];
+      for (let index = 0; index < particles.length; index += 1) {
+        const first = particles[index];
+        for (let otherIndex = index + 1; otherIndex < particles.length; otherIndex += 1) {
+          const second = particles[otherIndex];
+          const dx = first.x - second.x;
+          const dy = first.y - second.y;
+          const distance = Math.hypot(dx, dy);
+          const relativeVx = first.vx - second.vx;
+          const relativeVy = first.vy - second.vy;
+          const approaching = dx * relativeVx + dy * relativeVy < 0;
+
+          if (distance <= COLLISION_DISTANCE && approaching) {
+            [first.vx, second.vx] = [second.vx, first.vx];
+            [first.vy, second.vy] = [second.vy, first.vy];
+            collisions.push(`${first.name} and ${second.name} exchanged velocities.`);
+          }
+        }
+      }
+
+      frame += 1;
+      showFrame();
+      return { collisions };
+    }
+
+    document.querySelector("#action-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const input = document.querySelector("#action");
+      const action = input.value.trim().toLowerCase();
+      const status = document.querySelector("#status");
+
+      if (action === "q") {
+        status.textContent = "Preview stopped. Refresh the page to start over.";
+        input.disabled = true;
+        document.querySelector("button").disabled = true;
+        return;
+      }
+
+      const result = step(action);
+      if (result.error) {
+        status.textContent = result.error;
+        input.focus();
+        return;
+      }
+
+      status.textContent = result.collisions.length
+        ? `Collision: ${result.collisions.join("; ")}`
+        : "";
+      input.value = "";
+      input.focus();
+    });
+
+    showFrame();
+  </script>
+</body>
+</html>
